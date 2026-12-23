@@ -1,0 +1,74 @@
+name: Build Harlequin Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'TFC_Harlequin_Android_v100.zip'
+      - '.github/workflows/blank.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Harlequin source
+        run: |
+          mkdir -p harlequin_source
+          unzip -q TFC_Harlequin_Android_v100.zip -d harlequin_source
+          ls -la harlequin_source
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "Android SDK manager not found"
+            exit 1
+          fi
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses
+          set -o pipefail
+
+          "$SDKMANAGER" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools"
+
+      - name: Configure Gradle
+        working-directory: harlequin_source
+        run: |
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew --version
+
+      - name: Build Harlequin APK
+        working-directory: harlequin_source
+        run: |
+          ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Upload Harlequin APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TFC-Harlequin-Android-v100
+          path: harlequin_source/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
